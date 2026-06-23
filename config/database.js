@@ -1,8 +1,13 @@
 const mongoose = require('mongoose');
 
-// Prefer env URI, fallback to local MongoDB.
+// Load local .env during development; Render provides env vars directly.
+require('dotenv').config();
+
+// Prefer env URI and only fallback to localhost in non-production environments.
 const DEFAULT_LOCAL_URI = 'mongodb://127.0.0.1:27017/visitor_management';
-const MONGODB_URI = (process.env.MONGODB_URI || DEFAULT_LOCAL_URI).trim();
+const isProduction = process.env.NODE_ENV === 'production';
+const configuredUri = (process.env.MONGODB_URI || '').trim();
+const MONGODB_URI = configuredUri || (!isProduction ? DEFAULT_LOCAL_URI : '');
 
 let connectPromise = null;
 let listenersAttached = false;
@@ -37,6 +42,15 @@ const connectDB = async () => {
     return mongoose.connection;
   }
 
+  if (!MONGODB_URI) {
+    const msg = isProduction
+      ? 'MONGODB_URI is not set. Add a cloud MongoDB URI (for example MongoDB Atlas) in your Render environment variables.'
+      : 'MONGODB_URI is empty. Set MONGODB_URI in .env or run local MongoDB on 127.0.0.1:27017.';
+
+    console.error(msg);
+    throw new Error(msg);
+  }
+
   if (connectPromise) {
     return connectPromise;
   }
@@ -61,7 +75,11 @@ const connectDB = async () => {
     .catch((error) => {
       if (error && (error.name === 'MongooseServerSelectionError' || String(error.message).includes('ECONNREFUSED'))) {
         console.error('MongoDB connection failed: server is not reachable.');
-        console.error('Start local MongoDB on 127.0.0.1:27017 or set MONGODB_URI to a reachable MongoDB instance.');
+        console.error(
+          isProduction
+            ? 'Set MONGODB_URI to a reachable cloud MongoDB instance (for example MongoDB Atlas) in Render.'
+            : 'Start local MongoDB on 127.0.0.1:27017 or set MONGODB_URI to a reachable MongoDB instance.'
+        );
       } else {
         console.error('MongoDB connection failed:', error.message);
       }
